@@ -18,6 +18,7 @@ import { PaneDivider } from "./components/PaneDivider";
 import { loadAccountLabels, saveAccountLabels, withAccountLabel, type AccountLabels } from "./lib/accountLabels";
 import { folderKey, loadHiddenFolders, saveHiddenFolders } from "./lib/folders";
 import { SettingsDialog, type SettingsCategory } from "./components/SettingsDialog";
+import { SwipeMode } from "./components/SwipeMode";
 import { TitleBar } from "./components/TitleBar";
 import {
   deleteFolderMessages,
@@ -39,7 +40,9 @@ import {
   searchFolder,
   setMessagesFlagged,
   senderDomain,
+  senderKey,
   setMessagesSeen,
+  swipeQueue,
   syncFolders,
   syncMessages,
   type Account,
@@ -198,6 +201,18 @@ export default function App() {
   /** The message list as it is now, for actions that must not wait for the next render. */
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  /** The messages of the open swipe mode, or null when the normal window shows. */
+  const [swipeMessages, setSwipeMessages] = useState<MessageHeader[] | null>(null);
+
+  /** Opens the swipe mode at the selected unread message (or the top of the unread emails). Read emails stay out. */
+  const startSwipe = useCallback(() => {
+    if (!selectedFolder) return;
+    const unread = messagesRef.current.filter((message) => !message.seen);
+    const queue = swipeQueue(unread, selectedUid);
+    if (queue.length === 0) return;
+    setMessagesError(null);
+    setSwipeMessages(queue);
+  }, [selectedFolder, selectedUid]);
 
   /* When the selection moves, the messages near it load into memory, so that the next preview shows at once. */
   useEffect(() => {
@@ -455,6 +470,41 @@ export default function App() {
   }, []);
 
   /**
+   * Moves a message from the trash back to the folder that the swipe mode
+   * shows. Resolves with the message in that folder (its number can be new),
+   * or null after a failure. The messages of the folder load again.
+   */
+  const restoreMessage = useCallback(async (folder: Folder, message: MessageHeader): Promise<MessageHeader | null> => {
+    if (folder.role === "trash") return null;
+    const account = accounts.find((entry) => entry.id === folder.account_id);
+    const trash = account?.folders.find((entry) => entry.role === "trash");
+    if (!trash) {
+      setMessagesError("This account has no trash folder to restore the message from.");
+      return null;
+    }
+    setMessagesError(null);
+    const before = new Set(messagesRef.current.map((entry) => entry.uid));
+    try {
+      setAccountFolders(folder.account_id, await moveMessagesTo(trash.id, [message.uid], folder.id));
+      const fresh = await listMessages(folder.id);
+      const restored = fresh.find((entry) => !before.has(entry.uid)
+        && entry.subject === message.subject
+        && entry.from_address === message.from_address
+        && entry.date === message.date)
+        ?? fresh.find((entry) => entry.subject === message.subject && entry.date === message.date)
+        ?? null;
+      if (shownFolderId.current === folder.id) {
+        setMessages(fresh);
+        if (restored) setSelectedUid(restored.uid);
+      }
+      return restored;
+    } catch (error) {
+      setMessagesError(String(error));
+      return null;
+    }
+  }, [accounts]);
+
+  /**
    * Does a change to all messages of a folder (mark all as read, delete
    * all). The server does the work first, because the folder can hold more
    * messages than the list shows. Then the list shows the result.
@@ -573,6 +623,21 @@ export default function App() {
     }
   }, []);
 
+  /** Deletes all emails from the sender of a message in the folder (used by the swipe mode). */
+  const deleteFromSender = useCallback(async (folder: Folder, message: MessageHeader) => {
+    const key = senderKey(message);
+    if (!key) return;
+    const others = messagesRef.current.filter((entry) => entry.uid !== message.uid && senderKey(entry) === key);
+    await deleteMessage(folder, message, others);
+  }, [deleteMessage]);
+
+  /** Blocks the sender of a message in the folder (used by the swipe mode). */
+  const blockFromSwipe = useCallback(async (folder: Folder, message: MessageHeader, deleteEmails: boolean) => {
+    const entry = message.from_address.trim().toLowerCase();
+    if (!entry) return;
+    await block(folder, entry, deleteEmails);
+  }, [block]);
+
   /**
    * Starts a delete. When the sender has older messages in the folder, the
    * user gets a question first, and can delete those also. A message in the
@@ -606,7 +671,7 @@ export default function App() {
   const dialogOpen = aboutOpen || settingsOpen || addAccountOpen || accountToRemove !== null || compose !== null || messageToDestroy !== null || deleteQuestion !== null || folderToEmpty !== null || folderToDelete !== null || entryToBlock !== null || accountToLabel !== null || messagesToDelete !== null || messagesToMove !== null;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (dialogOpen) return;
+      if (dialogOpen || swipeMessages !== null) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (event.key === "Delete" && selection.length > 1) {
@@ -625,7 +690,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dialogOpen, selectedMessage, selection, requestDelete, startCompose]);
+  }, [dialogOpen, swipeMessages, selectedMessage, selection, requestDelete, startCompose]);
 
   const menus: Menu[] = [
     { id: "file", label: "File", items: [
@@ -703,6 +768,25 @@ export default function App() {
     <div className="app">
       <TitleBar updateAvailable={startupUpdate !== null} onAbout={() => setAboutOpen(true)} />
       <MenuBar menus={menus} />
+      {swipeMessages && selectedFolder ? (
+        <SwipeMode
+          folder={selectedFolder}
+          initialMessages={swipeMessages}
+          error={messagesError}
+          onSeen={(message, seen) => void markSeen(selectedFolder, message, seen)}
+          onStar={(message, flagged) => void setStar(selectedFolder, message, flagged)}
+          onReply={(message, mode) => void startReply(message, mode)}
+          onDelete={(message) => {
+            if (selectedFolder.role === "trash") return;
+            return deleteMessage(selectedFolder, message);
+          }}
+          onRestore={(message) => restoreMessage(selectedFolder, message)}
+          allMessages={messages}
+          onDeleteFromSender={(message) => deleteFromSender(selectedFolder, message)}
+          onBlockSender={(message, deleteEmails) => blockFromSwipe(selectedFolder, message, deleteEmails)}
+          onExit={() => setSwipeMessages(null)}
+        />
+      ) : (
       <main
         className="panes"
         ref={panesRef}
@@ -738,6 +822,7 @@ export default function App() {
           searchBusy={searchBusy}
           onLoadOlder={() => void loadOlder()}
           onSearch={(searchText) => void searchServer(searchText)}
+          onSwipe={startSwipe}
           onSelect={(message, mode) => {
             if (mode === "single" || selectedUid === null) {
               setExtraUids(new Set());
@@ -795,6 +880,7 @@ export default function App() {
           onReset={() => resetPane("list")}
         />
       </main>
+      )}
       {messageMenu && (
         <ContextMenu position={messageMenu.position} items={messageMenuItems(messageMenu.message)} onClose={() => setMessageMenu(null)} />
       )}

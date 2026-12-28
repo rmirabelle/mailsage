@@ -1,5 +1,5 @@
 import { ArrowBendDoubleUpLeft, ArrowBendUpLeft, ArrowBendUpRight, CircleNotch, Envelope, Paperclip, ShieldCheck, Star, Trash, Warning, WarningCircle } from "@phosphor-icons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { checkLink, countAddresses, formatFileSize, openMessage, saveAttachment, setSenderTrusted, type AttachmentInfo, type LinkCheck, type MessageHeader, type MessageView, type ReplyMode } from "../lib/mail";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { LinkDialog } from "./LinkDialog";
@@ -16,6 +16,8 @@ interface Props {
   onStar: (flagged: boolean) => void;
   onReply: (mode: ReplyMode) => void;
   onDelete: () => void;
+  /** Content placed over the message frame, such as the drag surface of the swipe mode. */
+  frameOverlay?: ReactNode;
 }
 
 type Notice = { kind: "info" | "error"; text: string };
@@ -28,7 +30,7 @@ type Notice = { kind: "info" | "error"; text: string };
  * It has "allow-same-origin" only so that this component can catch a click
  * on a link; a link never opens by the click alone.
  */
-export function MessagePreview({ folderId, message, inTrash, onOpened, onMarkUnread, onStar, onReply, onDelete }: Props) {
+export function MessagePreview({ folderId, message, inTrash, onOpened, onMarkUnread, onStar, onReply, onDelete, frameOverlay }: Props) {
   const [view, setView] = useState<MessageView | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -199,15 +201,18 @@ export function MessagePreview({ folderId, message, inTrash, onOpened, onMarkUnr
       )}
 
       {view ? (
-        <iframe
-          key={`${key}:${view.remote_loaded}`}
-          className="preview-frame"
-          title="Message"
-          sandbox="allow-same-origin"
-          referrerPolicy="no-referrer"
-          srcDoc={view.html}
-          onLoad={(event) => guardFrame(event.currentTarget)}
-        />
+        <div className="preview-frame-wrap">
+          <iframe
+            key={`${key}:${view.remote_loaded}`}
+            className="preview-frame"
+            title="Message"
+            sandbox="allow-same-origin"
+            referrerPolicy="no-referrer"
+            srcDoc={view.html}
+            onLoad={(event) => guardFrame(event.currentTarget)}
+          />
+          {frameOverlay}
+        </div>
       ) : (
         <div className="pane-empty">
           {busy ? <CircleNotch className="spin" size={26} /> : <ShieldCheck size={30} />}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countAddresses, messagesFromBlocked, senderDomain, formatMessageDate, messageDayGroup, olderFromSender, searchMessages, type MessageHeader } from "./mail";
+import { countAddresses, messagesFromBlocked, senderDomain, formatMessageDate, messageDayGroup, olderFromSender, searchMessages, swipeQueue, type MessageHeader } from "./mail";
 
 const seconds = (date: Date) => date.getTime() / 1000;
 
@@ -119,5 +119,19 @@ describe("messagesFromBlocked", () => {
   });
   it("finds the messages of a domain, but not of a domain under it", () => {
     expect(messagesFromBlocked(list, "@shop.example").map((message) => message.uid)).toEqual([1, 2]);
+  });
+});
+
+describe("swipeQueue", () => {
+  const message = (uid: number): MessageHeader => ({ uid, subject: "", from_name: "", from_address: "", date: 0, seen: true, flagged: false, size: 0 });
+  const list = [message(3), message(2), message(1)];
+  it("starts at the selected message and keeps the order", () => {
+    expect(swipeQueue(list, 2).map((entry) => entry.uid)).toEqual([2, 1]);
+  });
+  it("starts at the top when there is no selected message", () => {
+    expect(swipeQueue(list, null).map((entry) => entry.uid)).toEqual([3, 2, 1]);
+  });
+  it("starts at the top when the selected message is not in the list", () => {
+    expect(swipeQueue(list, 99).map((entry) => entry.uid)).toEqual([3, 2, 1]);
   });
 });

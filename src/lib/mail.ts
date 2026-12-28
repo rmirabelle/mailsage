@@ -58,6 +58,16 @@ export const syncMessages = (folderId: number) => invoke<MessageHeader[]>("sync_
 /** Messages with the same key are from the same sender: the address, or the name when there is no address. */
 export const senderKey = (message: MessageHeader) => (message.from_address || message.from_name).trim().toLowerCase();
 
+/**
+ * The messages of a folder in the order of the swipe mode: newest first,
+ * starting at `startUid`. When `startUid` is not in the list, all messages
+ * from the top.
+ */
+export function swipeQueue(messages: MessageHeader[], startUid: number | null): MessageHeader[] {
+  const index = startUid === null ? -1 : messages.findIndex((message) => message.uid === startUid);
+  return index >= 0 ? messages.slice(index) : messages;
+}
+
 /** The messages in the list that are from the same sender as `message` and are older than it. */
 export function olderFromSender(messages: MessageHeader[], message: MessageHeader): MessageHeader[] {
   const key = senderKey(message);

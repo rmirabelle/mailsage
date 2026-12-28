@@ -1,4 +1,4 @@
-import { ArrowsClockwise, CaretDown, CaretRight, CircleNotch, EnvelopeSimple, MagnifyingGlass, Star, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, Cards, CaretDown, CaretRight, CircleNotch, EnvelopeSimple, MagnifyingGlass, Star, WarningCircle, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMessageDate, messageDayGroup, searchMessages, senderKey, type Folder, type MessageHeader } from "../lib/mail";
 
@@ -24,6 +24,8 @@ interface Props {
   onLoadOlder: () => void;
   /** The user typed a search text: search the full folder on the server also. */
   onSearch: (text: string) => void;
+  /** Opens the swipe mode for the emails of this folder. */
+  onSwipe: () => void;
   /** A click on a message. With "toggle" (the Ctrl key), the message goes into the selection or out of it. */
   onSelect: (message: MessageHeader, mode: "single" | "toggle") => void;
   /** A click with the Shift key: select these messages, from the selected one to the clicked one. */
@@ -47,7 +49,7 @@ const MIN_SERVER_SEARCH_LENGTH = 2;
  * it opens a block under the message with those older messages. An older
  * message shows only there, and not at its own date.
  */
-export function MessageList({ folder, messages, busy, error, selectedUid, selectedUids, menuUid, collapsePreviousDays, hasOlder, olderBusy, searchBusy, onLoadOlder, onSearch, onSelect, onSelectRange, onUnstar, onMenu, onRefresh }: Props) {
+export function MessageList({ folder, messages, busy, error, selectedUid, selectedUids, menuUid, collapsePreviousDays, hasOlder, olderBusy, searchBusy, onLoadOlder, onSearch, onSwipe, onSelect, onSelectRange, onUnstar, onMenu, onRefresh }: Props) {
   /** The messages whose sender block is open. */
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const folderId = folder?.id ?? null;
@@ -258,6 +260,14 @@ export function MessageList({ folder, messages, busy, error, selectedUid, select
           title={unreadOnly ? "Show all emails" : "Show only unread emails"}
         >
           <EnvelopeSimple size={14} weight={unreadOnly ? "fill" : "regular"} /> Unread
+        </button>
+        <button
+          className="filter-button"
+          onClick={onSwipe}
+          disabled={shown.length === 0}
+          title="Swipe through the unread emails in this folder: swipe left to delete, right to keep"
+        >
+          <Cards size={14} /> Swipe
         </button>
       </div>
       {shown.length === 0 ? (
